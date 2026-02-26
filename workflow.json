@@ -1,0 +1,416 @@
+{
+  "name": "Github Repo Scanner",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 35
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        32,
+        -336
+      ],
+      "id": "918d9dbc-a95a-46c0-8b04-159280256319",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/repos/{{ $json.repos }}/commits?per_page=7",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github.v3+json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        688,
+        -496
+      ],
+      "id": "4ca8395c-6b49-4ed8-9e32-3fb072a36758",
+      "name": "Commits",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "te5sMqaEbLCUJuXw",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/repos/{{ $('Split Out').item.json.repos }}/pulls?state=all&per_page=5",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github.v3+json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        688,
+        -336
+      ],
+      "id": "e93fcd4b-93c2-4171-975a-15045ba0664b",
+      "name": "Pulls",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "te5sMqaEbLCUJuXw",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/repos/{{ $('Split Out').item.json.repos }}/issues?state=all&per_page=5",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github.v3+json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        688,
+        -176
+      ],
+      "id": "1f953bfc-7f95-43b9-8903-61da6531b616",
+      "name": "Fetch",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "te5sMqaEbLCUJuXw",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const allRepos = $input.all().map(i => i.json);\n\nconst commits = allRepos.filter(item => item.commit !== undefined);\nconst prs = allRepos.filter(item => item.head !== undefined && item.base !==                      undefined);\nconst issues = allRepos.filter(item => item.number !== undefined && item.commit ===                  undefined && item.head === undefined)\n\nconst now = new Date();\nconst weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);\n\nconst rcntCommits = commits.filter(c => new Date(c.commit.author.date) >                     weekAgo).map(c => ({ \n                        message: c.commit.message.split('\\n')[0],\n                        author: c.commit.author.name,\n                        date: c.commit.author.date.split('T')[0]\n                      }));\n\nconst openPrs = prs.filter(p => p.state === 'open').map(p => ({\n                  title: p.title,\n                  author: p.user.login,\n                  created: p.created_at.split('T')[0],\n                  daysOpen: Math.floor((now.getTime() - new                                               Date(p.created_at).getTime())/(1000 * 60 * 60 * 24))\n                }));\n\nconst mergedPrs = prs.filter(p => p.state === 'closed' && p.merged_at).map(p => ({\n                  title: p.title,\n                  mergedAt: p.merged_at.split('T')[0],\n                }));\n\nconst openIssues = issues.filter(i => i.state === 'open' && !i.pull_request).map(i => ({\n                    title: i.title,\n                    labels: i.labels.map(l => l.name).join(', '),\n                    daysOpen: Math.floor((now.getTime() - new                                              Date(i.created_at).getTime()) / (1000 * 60 * 60 * 24))\n                  }));\n\nconst crrntRepo = prs[0]?.base?.repo?.full_name \n  || commits[0]?.url?.split('/repos/')[1]?.split('/commits')[0]\n  || issues[0]?.repository_url?.replace('https://api.github.com/repos/', '')\n  || 'unknown/repo';\n\nreturn [{\n  json: {\n    repo: crrntRepo, \n    reportDate: now.toISOString().split('T')[0],\n    commits: rcntCommits,\n    openPrs,\n    mergedPrs: mergedPrs.slice(0, 5),\n    openIssues: openIssues.slice(0, 5)\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1152,
+        -336
+      ],
+      "id": "8f80e089-4a01-4536-819b-dd4708c9abb0",
+      "name": "Structure Data"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/1476335437814436022/N5sOtf3x6lPW9MgBUfe5WUuZWWA3l38bEEPUL2re_tgbL3AYtAR3_ENVdkOvPumQMhib",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "username",
+              "value": "Github Repo Scanner"
+            },
+            {
+              "name": "content",
+              "value": "={{ $json.report }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1216,
+        -112
+      ],
+      "id": "1c4e6776-31b1-46fa-be29-40a00505b4ab",
+      "name": "Send to Discord"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.0-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.0-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a senior engineer  tech lead preparing for a business intelligence report for a non technical CTO.\n\nAnalyze this github repository activity from the past 7 days and produce a concise report.\n\nWrite the report in this exact format:\n\n**Repo: {{ $json.repo }}**\n\n**Activity Summary**\n[2-3 sentences activity summary about overall commit velocity and contributor activity\n\n**Positive Signals**\n[bullet list of positive signals: mergedPRs, completed features, high commit count]\n\n**Concerns and Risks**\n[bullet list of concerns: critical open issues,  and slow velocity]\n\n**Actions**\n[list 2-3 recommended actions for the team]\n\n\nmake it concise and keep it under 400 words "
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        1360,
+        -336
+      ],
+      "id": "6243e2ed-21ca-447b-a3da-3130946f6b18",
+      "name": "AI Summary",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "ijykQHHvWvRuujRK",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawTxt = $input.first().json.text\n  || $input.first().json.output\n  || $input.first().json.content.parts[0].text\n  || 'No Reports Generated';\n\nconst cleanTxt = rawTxt\n  .replace(/Repo:\\s*\\{.*?\\}\\n*/s, '')\n  .replace(/[^\\S\\r\\n]+$/gm, '')\n  .trim()\n  .substring(0, 1900)\n\nreturn [{ json: { report: cleanTxt} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        992,
+        -112
+      ],
+      "id": "e297e5e5-4179-411b-aa02-c2e8fac02378",
+      "name": "Clean Text"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0c73c837-994b-4b63-8aa6-8587f52ffb5d",
+              "name": "repos",
+              "value": "[\"microsoft/vscode\", \"D4Vinci/Scrapling\", \"huggingface/skills\"]",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        -336
+      ],
+      "id": "d392cdea-b394-41c6-a3ba-6672a2efb739",
+      "name": "Set"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "repos",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        432,
+        -336
+      ],
+      "id": "21b44907-9cf1-414e-9e32-ed8c39d69bef",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
+        "amount": 2
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        -112
+      ],
+      "id": "9bb89e92-50d3-44ae-93c4-cbbca3bb8d9a",
+      "name": "Wait",
+      "webhookId": "c1589e46-6b1a-45ea-ab1a-4b9249219fe6"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        976,
+        -352
+      ],
+      "id": "3dda0a1f-a562-44e3-9b9a-24b246964071",
+      "name": "Merge"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commits": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pulls": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Fetch": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Structure Data": {
+      "main": [
+        [
+          {
+            "node": "AI Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Summary": {
+      "main": [
+        [
+          {
+            "node": "Clean Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Text": {
+      "main": [
+        [
+          {
+            "node": "Send to Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Commits",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Pulls",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Discord": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Structure Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "e5a832b9-daed-4be1-91bb-687a0f7bf25c",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9080bbdd2bfe2ab8459fa6ea3d3a2205c9f401925a520962aa5f77459c4690fe"
+  },
+  "id": "CHmYkZvKW34MN33S",
+  "tags": []
+}
