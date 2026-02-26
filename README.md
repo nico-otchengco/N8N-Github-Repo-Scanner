@@ -56,7 +56,7 @@ github-pulse-discord-bot/
 
 ---
 
-## ⚡ Rate Limits
+## Rate Limits
 
 | Service | Free Tier Limit |
 |---|---|
